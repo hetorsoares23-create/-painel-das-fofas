@@ -1,6 +1,6 @@
--- Painel das Fofas — single-file Roblox client panel
+-- Painel das Fofas — single-file Roblox client panel (mobile-ready)
 -- Executor: Arceus X / Delta / Fluxus Mobile
--- Needs: Drawing (ou shim incluso), hookmetamethod, getrawmetatable
+-- Needs: Drawing (shim incluso), hookmetamethod, getrawmetatable
 
 if getgenv().PainelDasFofasLoaded then
     pcall(function() getgenv().PainelDasFofasUnload() end)
@@ -174,10 +174,13 @@ local Cfg = {
     teamCheck = true,
     wallCheck = true,
     aim = false,
+    aimHold = false,
     silent = false,
     esp = true,
     fly = false,
     flySpeed = 60,
+    flyUp = false,
+    flyDown = false,
     speed = 16,
     jump = 50,
     infJump = false,
@@ -469,18 +472,60 @@ local function addSlider(page, label, min, max, getter, setter)
     end)
 end
 
+local function addHold(page, label, getter, setter)
+    local r = row(page)
+    mk("TextLabel", {
+        Text = "  " .. label,
+        Font = Enum.Font.Gotham,
+        TextSize = 13,
+        TextColor3 = Color3.fromRGB(220, 220, 228),
+        BackgroundTransparency = 1,
+        Size = UDim2.new(1, -70, 1, 0),
+        TextXAlignment = Enum.TextXAlignment.Left,
+    }, r)
+    local btn = mk("TextButton", {
+        Text = "HOLD",
+        Font = Enum.Font.GothamBold,
+        TextSize = 12,
+        TextColor3 = Color3.fromRGB(255, 255, 255),
+        BackgroundColor3 = Color3.fromRGB(60, 60, 70),
+        BorderSizePixel = 0,
+        Size = UDim2.new(0, 54, 0, 24),
+        Position = UDim2.new(1, -62, 0.5, -12),
+    }, r)
+    mk("UICorner", { CornerRadius = UDim.new(0, 5) }, btn)
+    btn.InputBegan:Connect(function(i)
+        if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+            setter(true)
+            btn.BackgroundColor3 = Color3.fromRGB(60, 170, 90)
+        end
+    end)
+    btn.InputEnded:Connect(function(i)
+        if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+            setter(false)
+            btn.BackgroundColor3 = Color3.fromRGB(60, 60, 70)
+        end
+    end)
+end
+
+-- ABA AIM
 addToggle("Aim", "Camera Aimbot", function() return Cfg.aim end, function(v) Cfg.aim = v end)
+addHold("Aim", "Hold Aim (segurar)", function() return Cfg.aimHold end, function(v) Cfg.aimHold = v end)
 addToggle("Aim", "Raycast Redirect", function() return Cfg.silent end, function(v) Cfg.silent = v end)
 addToggle("Aim", "Team Check", function() return Cfg.teamCheck end, function(v) Cfg.teamCheck = v end)
 addToggle("Aim", "Wall Check", function() return Cfg.wallCheck end, function(v) Cfg.wallCheck = v end)
 addSlider("Aim", "FOV Radius", 40, 500, function() return Cfg.fov end, function(v) Cfg.fov = v end)
 addSlider("Aim", "Aim Smooth", 1, 100, function() return math.floor(Cfg.smooth * 100) end, function(v) Cfg.smooth = v / 100 end)
 
+-- ABA ESP
 addToggle("ESP", "ESP Enabled", function() return Cfg.esp end, function(v) Cfg.esp = v end)
 addSlider("ESP", "ESP Thickness", 1, 4, function() return Cfg.espThick end, function(v) Cfg.espThick = v end)
 
+-- ABA MOVEMENT
 addToggle("Movement", "Fly", function() return Cfg.fly end, function(v) Cfg.fly = v end)
 addSlider("Movement", "Fly Speed", 20, 200, function() return Cfg.flySpeed end, function(v) Cfg.flySpeed = v end)
+addHold("Movement", "Fly Up (segurar)", function() return Cfg.flyUp end, function(v) Cfg.flyUp = v end)
+addHold("Movement", "Fly Down (segurar)", function() return Cfg.flyDown end, function(v) Cfg.flyDown = v end)
 addToggle("Movement", "Infinite Jump", function() return Cfg.infJump end, function(v) Cfg.infJump = v end)
 addSlider("Movement", "Walk Speed", 16, 200, function() return Cfg.speed end, function(v)
     Cfg.speed = v
@@ -493,55 +538,8 @@ addSlider("Movement", "Jump Power", 50, 200, function() return Cfg.jump end, fun
     if h then h.JumpPower = v end
 end)
 
+-- ABA MISC
 addToggle("Misc", "Auto Fire", function() return Cfg.autoFire end, function(v) Cfg.autoFire = v end)
 addToggle("Misc", "Idle Kick Prevention", function() return Cfg.antiAfk end, function(v) Cfg.antiAfk = v end)
 addToggle("Misc", "Fullbright", function() return Cfg.fullbright end, function(v) Cfg.fullbright = v end)
-addToggle("Misc", "No-Clip", function() return Cfg.noClip end, function(v) Cfg.noClip = v end)
-
-switchTab("Aim")
-
-minBtn.MouseButton1Click:Connect(function()
-    content.Visible = not content.Visible
-    tabsBar.Visible = content.Visible
-    main.Size = content.Visible and UDim2.new(0, 420, 0, 470) or UDim2.new(0, 420, 0, 36)
-end)
-
--- ===================== DRAWING =====================
-local DLib = Drawing or (getgenv and getgenv().Drawing)
-local function newDraw(cls)
-    if not DLib then return nil end
-    local ok, o = pcall(DLib.new, cls)
-    if ok and o then table.insert(Draws, o) end
-    return ok and o or nil
-end
-
-local fovCircle = newDraw("Circle")
-if fovCircle then
-    fovCircle.Thickness = 1
-    fovCircle.Color = Color3.fromRGB(255, 255, 255)
-    fovCircle.Transparency = 0.4
-    fovCircle.NumSides = 64
-    fovCircle.Filled = false
-    fovCircle.Visible = false
-end
-
--- ===================== RAYCAST HOOK =====================
-local function setupHook()
-    if not hookmetamethod or not getrawmetatable then return end
-    local mt = getrawmetatable(game)
-    local old = mt.__namecall
-    OrigNamecall = old
-    setreadonly(mt, false)
-    mt.__namecall = newcclosure(function(self, ...)
-        local method = getnamecallmethod()
-        if Cfg.silent and (method == "Raycast" or method == "FindPartOnRay" or method == "FindPartOnRayWithIgnoreList") then
-            if self == Workspace or self == Cam then
-                local t = bestTarget()
-                if t then
-                    local head = t.hrp.Position + Vector3.new(0, 1.5, 0)
-                    local origin = Cam.CFrame.Position
-                    local dir = (head - origin).Unit * 1000
-                    if method == "Raycast" then
-                        return old(self, origin, dir, ...)
-                    end
-  
+addToggle("Misc", "No-Clip", function() return Cfg.noClip en
